@@ -139,11 +139,12 @@ export const createDepositValidation = [
     .withMessage("Amount is required")
     .isFloat({ min: 5000, max: 50000 })
     .withMessage("Amount must be between 5,000 and 50,000 PKR"),
-  body("bankAccountId")
+  body("paymentMethodId")
     .notEmpty()
-    .withMessage("Bank account ID is required")
+    .withMessage("Payment method ID is required")
     .isMongoId()
-    .withMessage("Invalid bank account ID"),
+    .withMessage("Invalid payment method ID"),
+  body("transactionReference").optional().trim(),
 ];
 
 export const createWithdrawalValidation = [
@@ -152,11 +153,11 @@ export const createWithdrawalValidation = [
     .withMessage("Amount is required")
     .isFloat({ min: 5000, max: 50000 })
     .withMessage("Amount must be between 5,000 and 50,000 PKR"),
-  body("bankAccountId")
+  body("paymentMethodId")
     .notEmpty()
-    .withMessage("Bank account ID is required")
+    .withMessage("Payment method ID is required")
     .isMongoId()
-    .withMessage("Invalid bank account ID"),
+    .withMessage("Invalid payment method ID"),
 ];
 
 // Trade validations
@@ -203,4 +204,54 @@ export const updateEventValidation = [
     .optional()
     .isBoolean()
     .withMessage("isActive must be a boolean value"),
+];
+
+// Payment method validations
+export const addPaymentMethodValidation = [
+  body("type")
+    .notEmpty()
+    .withMessage("Payment method type is required")
+    .isIn(["bank", "easypaisa", "jazzcash"])
+    .withMessage(
+      "Invalid payment method type. Must be one of: bank, easypaisa, jazzcash"
+    ),
+  body("accountNumber")
+    .notEmpty()
+    .withMessage("Account number is required")
+    .trim()
+    .custom((value, { req }) => {
+      if (req.body.type === "bank") {
+        // Bank account number format (simplified)
+        if (value.length < 10 || value.length > 20) {
+          throw new Error(
+            "Bank account number must be between 10 and 20 characters"
+          );
+        }
+      } else if (
+        req.body.type === "easypaisa" ||
+        req.body.type === "jazzcash"
+      ) {
+        // Pakistani mobile number format
+        const mobileRegex = /^(03\d{9})$/;
+        if (!mobileRegex.test(value)) {
+          throw new Error("Mobile number must be in format: 03XXXXXXXXX");
+        }
+      }
+      return true;
+    }),
+  body("accountTitle")
+    .notEmpty()
+    .withMessage("Account title/holder name is required")
+    .trim(),
+  body("bankName").custom((value, { req }) => {
+    if (req.body.type === "bank" && !value) {
+      throw new Error("Bank name is required for bank accounts");
+    }
+    return true;
+  }),
+];
+
+export const updatePaymentMethodValidation = [
+  body("accountTitle").optional().trim(),
+  body("bankName").optional().trim(),
 ];

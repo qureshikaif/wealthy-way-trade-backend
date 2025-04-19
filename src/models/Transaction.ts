@@ -1,4 +1,5 @@
 import mongoose, { Document, Schema } from "mongoose";
+import { PaymentMethodType } from "./PaymentMethod";
 
 // Transaction types
 export enum TransactionType {
@@ -19,7 +20,9 @@ export interface ITransaction extends Document {
   amount: number;
   type: TransactionType;
   status: TransactionStatus;
-  bankAccountId: mongoose.Types.ObjectId;
+  paymentMethodId: mongoose.Types.ObjectId;
+  paymentMethodType: PaymentMethodType;
+  transactionReference?: string; // Reference number provided by payment processor
   description: string;
   createdAt: Date;
   updatedAt: Date;
@@ -49,10 +52,19 @@ const TransactionSchema = new Schema<ITransaction>(
       enum: Object.values(TransactionStatus),
       default: TransactionStatus.PENDING,
     },
-    bankAccountId: {
+    paymentMethodId: {
       type: Schema.Types.ObjectId,
       required: true,
-      ref: "BankAccount",
+      ref: "PaymentMethod",
+    },
+    paymentMethodType: {
+      type: String,
+      enum: Object.values(PaymentMethodType),
+      required: true,
+    },
+    transactionReference: {
+      type: String,
+      trim: true,
     },
     description: {
       type: String,

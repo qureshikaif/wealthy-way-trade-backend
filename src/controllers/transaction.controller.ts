@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import { IUser } from "../models/User";
-import BankAccount from "../models/BankAccount";
+import PaymentMethod, { PaymentMethodType } from "../models/PaymentMethod";
 import Transaction, {
   TransactionType,
   TransactionStatus,
@@ -13,7 +13,7 @@ export const createDeposit = async (
 ): Promise<Response> => {
   try {
     const user = req.user as IUser;
-    const { amount, bankAccountId } = req.body;
+    const { amount, paymentMethodId, transactionReference } = req.body;
 
     // Validate amount
     if (!amount || amount < 5000 || amount > 50000) {
@@ -23,16 +23,28 @@ export const createDeposit = async (
       });
     }
 
-    // Check if bank account exists and belongs to user
-    const bankAccount = await BankAccount.findOne({
-      _id: bankAccountId,
+    // Check if payment method exists and belongs to user
+    const paymentMethod = await PaymentMethod.findOne({
+      _id: paymentMethodId,
       userId: user._id,
     });
 
-    if (!bankAccount) {
+    if (!paymentMethod) {
       return res.status(404).json({
         success: false,
-        message: "Bank account not found or not owned by user",
+        message: "Payment method not found or not owned by user",
+      });
+    }
+
+    // For mobile wallet payments (Easypaisa/JazzCash), require transaction reference
+    if (
+      (paymentMethod.type === PaymentMethodType.EASYPAISA ||
+        paymentMethod.type === PaymentMethodType.JAZZCASH) &&
+      !transactionReference
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `Transaction reference number is required for ${paymentMethod.type} deposits`,
       });
     }
 
@@ -42,8 +54,10 @@ export const createDeposit = async (
       amount,
       type: TransactionType.DEPOSIT,
       status: TransactionStatus.PENDING,
-      bankAccountId,
-      description: `Deposit of ${amount} PKR`,
+      paymentMethodId: paymentMethod._id,
+      paymentMethodType: paymentMethod.type,
+      transactionReference,
+      description: `Deposit of ${amount} PKR via ${paymentMethod.type}`,
     });
 
     await transaction.save();
@@ -55,6 +69,7 @@ export const createDeposit = async (
         transactionId: transaction._id,
         amount: transaction.amount,
         status: transaction.status,
+        paymentMethod: paymentMethod.type,
         createdAt: transaction.createdAt,
       },
     });
@@ -74,7 +89,7 @@ export const createWithdrawal = async (
 ): Promise<Response> => {
   try {
     const user = req.user as IUser;
-    const { amount, bankAccountId } = req.body;
+    const { amount, paymentMethodId } = req.body;
 
     // Validate amount
     if (!amount || amount < 5000 || amount > 50000) {
@@ -92,16 +107,16 @@ export const createWithdrawal = async (
       });
     }
 
-    // Check if bank account exists and belongs to user
-    const bankAccount = await BankAccount.findOne({
-      _id: bankAccountId,
+    // Check if payment method exists and belongs to user
+    const paymentMethod = await PaymentMethod.findOne({
+      _id: paymentMethodId,
       userId: user._id,
     });
 
-    if (!bankAccount) {
+    if (!paymentMethod) {
       return res.status(404).json({
         success: false,
-        message: "Bank account not found or not owned by user",
+        message: "Payment method not found or not owned by user",
       });
     }
 
@@ -127,8 +142,9 @@ export const createWithdrawal = async (
       amount,
       type: TransactionType.WITHDRAWAL,
       status: TransactionStatus.PENDING,
-      bankAccountId,
-      description: `Withdrawal of ${amount} PKR`,
+      paymentMethodId: paymentMethod._id,
+      paymentMethodType: paymentMethod.type,
+      description: `Withdrawal of ${amount} PKR via ${paymentMethod.type}`,
     });
 
     await transaction.save();
@@ -144,6 +160,7 @@ export const createWithdrawal = async (
         transactionId: transaction._id,
         amount: transaction.amount,
         status: transaction.status,
+        paymentMethod: paymentMethod.type,
         createdAt: transaction.createdAt,
       },
     });
@@ -184,7 +201,7 @@ export const getTransactions = async (
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(Number(limit))
-      .populate("bankAccountId", "bankName accountNumber");
+      .populate("paymentMethodId", "type accountNumber accountTitle bankName");
 
     // Get total count for pagination
     const total = await Transaction.countDocuments(filter);
@@ -192,24 +209,37 @@ export const getTransactions = async (
     return res.status(200).json({
       success: true,
       data: {
-        transactions: transactions.map((transaction) => ({
-          id: transaction._id,
-          amount: transaction.amount,
-          type: transaction.type,
-          status: transaction.status,
-          bankAccount: {
-            id: (transaction.bankAccountId as any)._id,
-            bankName: (transaction.bankAccountId as any).bankName,
-            accountNumber: (transaction.bankAccountId as any).accountNumber
+        transactions: transactions.map((transaction) => {
+          const paymentMethod = transaction.paymentMethodId as any;
+          let maskedAccountNumber = "";
+
+          if (paymentMethod.type === PaymentMethodType.BANK) {
+            maskedAccountNumber = paymentMethod.accountNumber
               .slice(-4)
-              .padStart(
-                (transaction.bankAccountId as any).accountNumber.length,
-                "*"
-              ),
-          },
-          description: transaction.description,
-          createdAt: transaction.createdAt,
-        })),
+              .padStart(paymentMethod.accountNumber.length, "*");
+          } else {
+            // For mobile wallets, show first 4 digits only
+            maskedAccountNumber =
+              paymentMethod.accountNumber.slice(0, 4) + "******";
+          }
+
+          return {
+            id: transaction._id,
+            amount: transaction.amount,
+            type: transaction.type,
+            status: transaction.status,
+            paymentMethod: {
+              id: paymentMethod._id,
+              type: paymentMethod.type,
+              accountNumber: maskedAccountNumber,
+              accountTitle: paymentMethod.accountTitle,
+              bankName: paymentMethod.bankName,
+            },
+            transactionReference: transaction.transactionReference,
+            description: transaction.description,
+            createdAt: transaction.createdAt,
+          };
+        }),
         pagination: {
           total,
           page: Number(page),
@@ -240,13 +270,25 @@ export const getTransactionById = async (
     const transaction = await Transaction.findOne({
       _id: transactionId,
       userId: user._id,
-    }).populate("bankAccountId", "bankName accountNumber");
+    }).populate("paymentMethodId", "type accountNumber accountTitle bankName");
 
     if (!transaction) {
       return res.status(404).json({
         success: false,
         message: "Transaction not found or not owned by user",
       });
+    }
+
+    const paymentMethod = transaction.paymentMethodId as any;
+    let maskedAccountNumber = "";
+
+    if (paymentMethod.type === PaymentMethodType.BANK) {
+      maskedAccountNumber = paymentMethod.accountNumber
+        .slice(-4)
+        .padStart(paymentMethod.accountNumber.length, "*");
+    } else {
+      // For mobile wallets, show first 4 digits only
+      maskedAccountNumber = paymentMethod.accountNumber.slice(0, 4) + "******";
     }
 
     return res.status(200).json({
@@ -256,16 +298,14 @@ export const getTransactionById = async (
         amount: transaction.amount,
         type: transaction.type,
         status: transaction.status,
-        bankAccount: {
-          id: (transaction.bankAccountId as any)._id,
-          bankName: (transaction.bankAccountId as any).bankName,
-          accountNumber: (transaction.bankAccountId as any).accountNumber
-            .slice(-4)
-            .padStart(
-              (transaction.bankAccountId as any).accountNumber.length,
-              "*"
-            ),
+        paymentMethod: {
+          id: paymentMethod._id,
+          type: paymentMethod.type,
+          accountNumber: maskedAccountNumber,
+          accountTitle: paymentMethod.accountTitle,
+          bankName: paymentMethod.bankName,
         },
+        transactionReference: transaction.transactionReference,
         description: transaction.description,
         createdAt: transaction.createdAt,
         updatedAt: transaction.updatedAt,
