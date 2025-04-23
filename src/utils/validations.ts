@@ -95,6 +95,42 @@ export const resetPasswordValidation = [
     }),
 ];
 
+// New validation schema for token-based password reset
+export const resetPasswordWithTokenValidation = [
+  body("email")
+    .notEmpty()
+    .withMessage("Email is required")
+    .isEmail()
+    .withMessage("Invalid email format")
+    .normalizeEmail(),
+  body("token").notEmpty().withMessage("Reset token is required"),
+  body("newPassword")
+    .notEmpty()
+    .withMessage("New password is required")
+    .isLength({ min: 6 })
+    .withMessage("New password must be at least 6 characters"),
+  body("confirmPassword")
+    .notEmpty()
+    .withMessage("Confirm password is required")
+    .custom((value, { req }) => {
+      if (value !== req.body.newPassword) {
+        throw new Error("Passwords do not match");
+      }
+      return true;
+    }),
+];
+
+// Verify reset token validation
+export const verifyResetTokenValidation = [
+  body("email")
+    .notEmpty()
+    .withMessage("Email is required")
+    .isEmail()
+    .withMessage("Invalid email format")
+    .normalizeEmail(),
+  body("token").notEmpty().withMessage("Reset token is required"),
+];
+
 // User validations
 export const updateProfileValidation = [
   body("fullName")

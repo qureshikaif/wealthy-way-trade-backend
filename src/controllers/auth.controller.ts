@@ -3,6 +3,7 @@ import { generateOTP, generateToken } from "../utils/token";
 import { sendOTPEmail } from "../config/email";
 import User, { IUser } from "../models/User";
 import OTP from "../models/OTP";
+import crypto from "crypto";
 
 // Register a new user
 export const register = async (
@@ -218,55 +219,59 @@ export const forgotPassword = async (
       });
     }
 
-    // Option A: OTP-Based Reset
-    // Generate OTP
-    const otp = generateOTP();
-    const otpExpiry = new Date();
-    otpExpiry.setMinutes(otpExpiry.getMinutes() + 5); // OTP valid for 5 minutes
-
-    // Save OTP to database
-    await OTP.create({
-      email,
-      otp,
-      expiresAt: otpExpiry,
-    });
-
-    // Send OTP email
-    const emailSent = await sendOTPEmail(email, otp, user.fullName);
-    if (!emailSent) {
-      return res.status(500).json({
-        success: false,
-        message: "Failed to send OTP email. Please try again.",
-      });
-    }
-
-    /* Option B: Password Reset Link
     // Generate reset token
-    const resetToken = generateResetToken();
-    const hashedToken = hashString(resetToken);
+    const resetToken = crypto.randomBytes(32).toString("hex");
+    const resetTokenHash = crypto
+      .createHash("sha256")
+      .update(resetToken)
+      .digest("hex");
+
+    // Set token expiry (3 minutes)
     const tokenExpiry = new Date();
-    tokenExpiry.setHours(tokenExpiry.getHours() + 1); // Token valid for 1 hour
+    tokenExpiry.setMinutes(tokenExpiry.getMinutes() + 3);
 
-    // Save token to database
-    await PasswordReset.create({
-      userId: user._id,
-      token: hashedToken,
-      expiresAt: tokenExpiry,
-    });
+    // Save token to user document
+    user.resetPasswordToken = resetTokenHash;
+    user.resetPasswordExpires = tokenExpiry;
+    await user.save();
 
-    // Send reset email
-    const emailSent = await sendPasswordResetEmail(email, resetToken, user.fullName);
-    if (!emailSent) {
-      return res.status(500).json({
-        success: false,
-        message: 'Failed to send reset email. Please try again.',
-      });
+    // Create reset URL
+    const clientURL = process.env.CLIENT_URL || "http://localhost:5173";
+    const resetURL = `${clientURL}/reset-password?token=${resetToken}&email=${email}`;
+
+    // Send reset link email
+    // TODO: Replace this with your actual email sending function
+    try {
+      // Example: await sendPasswordResetEmail(email, resetURL, user.fullName);
+
+      // For now, we'll use the existing OTP email function with a modification
+      const emailSent = await sendOTPEmail(
+        email,
+        `Click the link to reset your password: ${resetURL}`,
+        user.fullName
+      );
+
+      if (!emailSent) {
+        user.resetPasswordToken = undefined;
+        user.resetPasswordExpires = undefined;
+        await user.save();
+
+        return res.status(500).json({
+          success: false,
+          message: "Failed to send password reset email. Please try again.",
+        });
+      }
+    } catch (error) {
+      user.resetPasswordToken = undefined;
+      user.resetPasswordExpires = undefined;
+      await user.save();
+
+      throw error;
     }
-    */
 
     return res.status(200).json({
       success: true,
-      message: "OTP sent to your email for password reset",
+      message: "Password reset link sent to your email.",
     });
   } catch (error) {
     console.error("Forgot password error:", error);
@@ -277,13 +282,57 @@ export const forgotPassword = async (
   }
 };
 
-// Verify OTP and reset password
-export const resetPassword = async (
+// Verify reset token and reset password
+export const verifyResetToken = async (
   req: Request,
   res: Response
 ): Promise<Response> => {
   try {
-    const { email, otp, newPassword, confirmPassword } = req.body;
+    const { token, email } = req.body;
+
+    // Find user by email
+    const user = await User.findOne({
+      email,
+      resetPasswordExpires: { $gt: new Date() },
+    });
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: "Password reset token is invalid or has expired.",
+      });
+    }
+
+    // Hash token and compare with stored hash
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+    if (user.resetPasswordToken !== tokenHash) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reset token.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Token is valid.",
+    });
+  } catch (error) {
+    console.error("Token verification error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error during token verification",
+    });
+  }
+};
+
+// Reset password with token
+export const resetPasswordWithToken = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { email, token, newPassword, confirmPassword } = req.body;
 
     // Check if passwords match
     if (newPassword !== confirmPassword) {
@@ -293,48 +342,34 @@ export const resetPassword = async (
       });
     }
 
-    // Find the latest OTP for this email
-    const otpRecord = await OTP.findOne({ email }).sort({ createdAt: -1 });
+    // Find user by email and valid reset token
+    const user = (await User.findOne({
+      email,
+      resetPasswordExpires: { $gt: new Date() },
+    })) as IUser;
 
-    if (!otpRecord) {
-      return res.status(400).json({
-        success: false,
-        message: "No OTP found for this email",
-      });
-    }
-
-    // Check if OTP is expired
-    const now = new Date();
-    if (now > otpRecord.expiresAt) {
-      return res.status(400).json({
-        success: false,
-        message: "OTP has expired. Please request a new one.",
-      });
-    }
-
-    // Verify OTP
-    if (otpRecord.otp !== otp) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid OTP",
-      });
-    }
-
-    // Find the user and update password
-    const user = (await User.findOne({ email })) as IUser;
     if (!user) {
-      return res.status(404).json({
+      return res.status(400).json({
         success: false,
-        message: "User not found",
+        message: "Password reset token is invalid or has expired.",
+      });
+    }
+
+    // Hash token and compare with stored hash
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+    if (user.resetPasswordToken !== tokenHash) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reset token.",
       });
     }
 
     // Update password
     user.password = newPassword;
+    user.resetPasswordToken = undefined;
+    user.resetPasswordExpires = undefined;
     await user.save();
-
-    // Delete the OTP record
-    await OTP.deleteOne({ _id: otpRecord._id });
 
     return res.status(200).json({
       success: true,

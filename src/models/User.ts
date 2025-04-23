@@ -15,6 +15,8 @@ export interface IUser extends Document {
   referralCode: string;
   referredBy?: mongoose.Types.ObjectId;
   referralCount: number;
+  resetPasswordToken?: string;
+  resetPasswordExpires?: Date;
   isNew: boolean;
   isModified(path: string): boolean;
   comparePassword(candidatePassword: string): Promise<boolean>;
@@ -60,7 +62,6 @@ const userSchema = new Schema<IUser>(
       type: String,
       unique: true,
     },
-
     referredBy: {
       type: Schema.Types.ObjectId,
       ref: "User",
@@ -68,6 +69,12 @@ const userSchema = new Schema<IUser>(
     referralCount: {
       type: Number,
       default: 0,
+    },
+    resetPasswordToken: {
+      type: String,
+    },
+    resetPasswordExpires: {
+      type: Date,
     },
   },
   {

@@ -4,8 +4,9 @@ import {
   verifyOTP,
   login,
   forgotPassword,
-  resetPassword,
   getProfile,
+  verifyResetToken,
+  resetPasswordWithToken,
 } from "../controllers/auth.controller";
 import { authenticate } from "../middlewares/auth";
 import { validate } from "../middlewares/validation";
@@ -14,7 +15,8 @@ import {
   verifyOTPValidation,
   loginValidation,
   forgotPasswordValidation,
-  resetPasswordValidation,
+  resetPasswordWithTokenValidation,
+  verifyResetTokenValidation,
 } from "../utils/validations";
 import { asyncHandler } from "../utils/express-utils";
 
@@ -33,10 +35,17 @@ router.post(
   validate(forgotPasswordValidation),
   asyncHandler(forgotPassword)
 );
+
+// New password reset endpoints
 router.post(
-  "/reset-password",
-  validate(resetPasswordValidation),
-  asyncHandler(resetPassword)
+  "/verify-reset-token",
+  validate(verifyResetTokenValidation),
+  asyncHandler(verifyResetToken)
+);
+router.post(
+  "/reset-password-with-token",
+  validate(resetPasswordWithTokenValidation),
+  asyncHandler(resetPasswordWithToken)
 );
 
 // Protected routes
