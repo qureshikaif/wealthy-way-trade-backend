@@ -330,3 +330,78 @@ export const deleteUser = async (
     });
   }
 };
+
+// Get user details by ID (admin only)
+export const getUserById = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { userId } = req.params;
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        message: "User ID is required",
+      });
+    }
+
+    // Find the user
+    const user = await User.findById(userId).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    // Get user's bank accounts
+    const bankAccounts = await BankAccount.find({ userId: user._id });
+
+    // Get user's referrals
+    const referrals = await Referral.find({ referrerId: user._id })
+      .populate("referredUserId", "fullName email")
+      .sort({ createdAt: -1 })
+      .limit(5); // Limit to most recent 5
+
+    // Get user's transactions
+    const transactions = await Trade.find({ userId: user._id })
+      .sort({ createdAt: -1 })
+      .limit(10); // Limit to most recent 10
+
+    return res.status(200).json({
+      success: true,
+      message: "User details retrieved successfully",
+      data: {
+        ...user.toObject(),
+        paymentMethods: bankAccounts.map((account) => ({
+          id: account._id,
+          type: account.bankName,
+          name: `${account.bankName} - ${account.accountNumber
+            .slice(-4)
+            .padStart(account.accountNumber.length, "*")}`,
+          isDefault: account.isDefault,
+        })),
+        referrals: referrals.map((referral) => ({
+          id: referral._id,
+          user: referral.referredUserId,
+          joinedAt: referral.createdAt,
+        })),
+        transactions: transactions.map((transaction) => ({
+          id: transaction._id,
+          type: transaction.isBot ? "bot" : "manual",
+          amount: transaction.amount,
+          status: transaction.status,
+          createdAt: transaction.createdAt,
+        })),
+      },
+    });
+  } catch (error) {
+    console.error("Error getting user details:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while fetching user details",
+    });
+  }
+};

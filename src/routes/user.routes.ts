@@ -6,6 +6,7 @@ import {
   getReferrals,
   getAllUsers,
   deleteUser,
+  getUserById,
 } from "../controllers/user.controller";
 import { authenticate, isVerified, isAdmin } from "../middlewares/auth";
 import { validate } from "../middlewares/validation";
@@ -40,6 +41,7 @@ router.get("/referrals", asyncHandler(getReferrals));
 
 // Admin routes
 router.get("/all", isAdmin, asyncHandler(getAllUsers));
+router.get("/:userId", isAdmin, asyncHandler(getUserById));
 router.delete("/:userId", isAdmin, asyncHandler(deleteUser));
 
 export default router;
