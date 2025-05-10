@@ -257,3 +257,76 @@ export const getReferrals = async (
     });
   }
 };
+
+// Get all users (admin only)
+export const getAllUsers = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    // Exclude admin users from the results
+    const users = await User.find({ isAdmin: false })
+      .select("-password")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      message: "Users retrieved successfully",
+      data: users,
+    });
+  } catch (error) {
+    console.error("Error getting all users:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while fetching users",
+    });
+  }
+};
+
+// Delete a user (admin only)
+export const deleteUser = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { userId } = req.params;
+
+    if (!userId) {
+      return res.status(400).json({
+        success: false,
+        message: "User ID is required",
+      });
+    }
+
+    // Check if user exists
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    // Don't allow deleting admin users
+    if (user.isAdmin) {
+      return res.status(400).json({
+        success: false,
+        message: "Admin users cannot be deleted",
+      });
+    }
+
+    // Delete the user
+    await User.findByIdAndDelete(userId);
+
+    return res.status(200).json({
+      success: true,
+      message: "User deleted successfully",
+    });
+  } catch (error) {
+    console.error("Error deleting user:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while deleting user",
+    });
+  }
+};

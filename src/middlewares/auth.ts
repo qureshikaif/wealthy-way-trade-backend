@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { verifyToken } from "../utils/token";
-import User from "../models/User";
+import User, { IUser } from "../models/User";
 import { asyncHandler } from "../utils/express-utils";
 
 // Extend Request type to include user
@@ -83,5 +83,33 @@ export const isVerified = asyncHandler(
       });
     }
     next();
+  }
+);
+
+// Admin check middleware
+export const isAdmin = asyncHandler(
+  async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<Response | void> => {
+    try {
+      const user = req.user as IUser;
+
+      if (!user.isAdmin) {
+        return res.status(403).json({
+          success: false,
+          message: "Forbidden: Admin access required",
+        });
+      }
+
+      next();
+    } catch (error) {
+      console.error("Admin check error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Server error during authorization check",
+      });
+    }
   }
 );

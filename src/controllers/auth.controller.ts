@@ -162,15 +162,17 @@ export const login = async (req: Request, res: Response): Promise<Response> => {
 
     // Find user by email
     const user = (await User.findOne({ email })) as IUser;
+    console.log(user);
     if (!user) {
       return res.status(401).json({
         success: false,
-        message: "Invalid email or password",
+        message: "User not found",
       });
     }
 
     // Check password
     const isPasswordValid = await user.comparePassword(password);
+    console.log(isPasswordValid);
     if (!isPasswordValid) {
       return res.status(401).json({
         success: false,
@@ -190,6 +192,7 @@ export const login = async (req: Request, res: Response): Promise<Response> => {
           id: user._id,
           fullName: user.fullName,
           email: user.email,
+          isAdmin: user.isAdmin,
         },
       },
     });
@@ -403,6 +406,7 @@ export const getProfile = async (
         totalProfit: user.totalProfit,
         referralCode: user.referralCode,
         referralCount: user.referralCount,
+        isAdmin: user.isAdmin,
       },
     });
   } catch (error) {

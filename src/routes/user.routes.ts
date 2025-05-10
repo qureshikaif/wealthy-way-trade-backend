@@ -4,8 +4,10 @@ import {
   updateProfileImage,
   getDashboard,
   getReferrals,
+  getAllUsers,
+  deleteUser,
 } from "../controllers/user.controller";
-import { authenticate, isVerified } from "../middlewares/auth";
+import { authenticate, isVerified, isAdmin } from "../middlewares/auth";
 import { validate } from "../middlewares/validation";
 import {
   updateProfileValidation,
@@ -35,5 +37,9 @@ router.get("/dashboard", asyncHandler(getDashboard));
 
 // Referrals route
 router.get("/referrals", asyncHandler(getReferrals));
+
+// Admin routes
+router.get("/all", isAdmin, asyncHandler(getAllUsers));
+router.delete("/:userId", isAdmin, asyncHandler(deleteUser));
 
 export default router;
