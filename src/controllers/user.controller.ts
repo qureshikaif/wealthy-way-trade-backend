@@ -4,6 +4,11 @@ import BankAccount from "../models/BankAccount";
 import Trade from "../models/Trade";
 import Referral from "../models/Referral";
 
+// Update the interface for Request to include Multer file property
+interface MulterRequest extends Request {
+  file: any; // Use a simpler typing approach
+}
+
 // Update user profile
 export const updateProfile = async (
   req: Request,
@@ -49,16 +54,19 @@ export const updateProfileImage = async (
   try {
     const user = req.user as IUser;
 
-    // In a real application, you would handle file uploads
-    // For this example, we just update the profileImage field with a URL
-    const { profileImageUrl } = req.body;
+    // Get the file from the request (uploaded by Multer)
+    const file = (req as MulterRequest).file;
 
-    if (!profileImageUrl) {
+    if (!file) {
       return res.status(400).json({
         success: false,
-        message: "Profile image URL is required",
+        message: "No image file provided",
       });
     }
+
+    // The file has already been uploaded to Cloudinary by Multer
+    // We can get the URL from req.file.path
+    const profileImageUrl = file.path;
 
     const updatedUser = await User.findByIdAndUpdate(
       user._id,

@@ -272,3 +272,47 @@ export const deletePaymentMethod = async (
     });
   }
 };
+
+// Get payment methods for a specific user (admin only)
+export const getUserPaymentMethods = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const admin = req.user as IUser;
+
+    // Check if admin
+    if (!admin.isAdmin) {
+      return res.status(403).json({
+        success: false,
+        message: "Unauthorized: Admin access required",
+      });
+    }
+
+    const { userId } = req.params;
+
+    // Get all payment methods for the specified user
+    const paymentMethods = await PaymentMethod.find({ userId });
+
+    return res.status(200).json({
+      success: true,
+      data: paymentMethods.map((method) => ({
+        _id: method._id,
+        userId: method.userId,
+        type: method.type,
+        accountNumber: method.accountNumber, // Return full account number for admin
+        accountTitle: method.accountTitle,
+        bankName: method.bankName,
+        isDefault: method.isDefault,
+        createdAt: method.createdAt,
+        updatedAt: method.updatedAt,
+      })),
+    });
+  } catch (error) {
+    console.error("Get user payment methods error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while fetching user payment methods",
+    });
+  }
+};

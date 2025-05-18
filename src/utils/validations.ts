@@ -140,14 +140,6 @@ export const updateProfileValidation = [
     .withMessage("Full name must be between 3 and 50 characters"),
 ];
 
-export const updateProfileImageValidation = [
-  body("profileImageUrl")
-    .notEmpty()
-    .withMessage("Profile image URL is required")
-    .isURL()
-    .withMessage("Invalid URL format"),
-];
-
 // Bank account validations
 export const addBankAccountValidation = [
   body("bankName").notEmpty().withMessage("Bank name is required").trim(),
@@ -178,7 +170,15 @@ export const createDepositValidation = [
   body("paymentMethodId")
     .notEmpty()
     .withMessage("Payment method ID is required")
-    .isMongoId()
+    .custom((value) => {
+      // Allow "manual" as a valid value for manual deposits
+      if (value === "manual") {
+        return true;
+      }
+
+      // Otherwise it should be a valid MongoDB ID
+      return /^[0-9a-fA-F]{24}$/.test(value);
+    })
     .withMessage("Invalid payment method ID"),
   body("transactionReference").optional().trim(),
 ];
@@ -192,8 +192,26 @@ export const createWithdrawalValidation = [
   body("paymentMethodId")
     .notEmpty()
     .withMessage("Payment method ID is required")
-    .isMongoId()
+    .custom((value) => {
+      // Allow "manual" as a valid value for manual withdrawals
+      if (value === "manual") {
+        return true;
+      }
+
+      // Otherwise it should be a valid MongoDB ID
+      return /^[0-9a-fA-F]{24}$/.test(value);
+    })
     .withMessage("Invalid payment method ID"),
+];
+
+// Add a new validation for updating transaction status
+export const updateTransactionStatusValidation = [
+  body("status")
+    .notEmpty()
+    .withMessage("Status is required")
+    .isIn(["pending", "completed", "failed"])
+    .withMessage("Invalid status value"),
+  body("adminNote").optional().trim(),
 ];
 
 // Trade validations

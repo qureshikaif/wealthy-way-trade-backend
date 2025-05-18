@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import { connectDatabase } from "./config/database";
 import routes from "./routes";
 import { scheduleCronJobs } from "./utils/cron";
+import { handleUploadErrors, globalErrorHandler } from "./middlewares/error";
 
 // Load environment variables
 dotenv.config();
@@ -53,15 +54,14 @@ app.use("*path", (req: Request, res: Response) => {
   });
 });
 
+// File upload error handler (should be registered before global error handler)
+app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
+  handleUploadErrors(err, req, res, next);
+});
+
 // Global error handler
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
-  console.error("Unhandled error:", err);
-
-  res.status(500).json({
-    success: false,
-    message: "Internal server error",
-    error: process.env.NODE_ENV === "development" ? err.message : undefined,
-  });
+  globalErrorHandler(err, req, res, next);
 });
 
 // Start server

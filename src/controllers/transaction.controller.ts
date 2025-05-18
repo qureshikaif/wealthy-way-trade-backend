@@ -5,6 +5,7 @@ import Transaction, {
   TransactionType,
   TransactionStatus,
 } from "../models/Transaction";
+import User from "../models/User";
 
 // Create a deposit
 export const createDeposit = async (
@@ -23,29 +24,45 @@ export const createDeposit = async (
       });
     }
 
-    // Check if payment method exists and belongs to user
-    const paymentMethod = await PaymentMethod.findOne({
-      _id: paymentMethodId,
-      userId: user._id,
-    });
+    // Handle both PaymentMethod and direct manual deposits
+    let paymentMethod;
+    let paymentMethodType = PaymentMethodType.BANK; // Default to bank for manual deposits
 
-    if (!paymentMethod) {
-      return res.status(404).json({
-        success: false,
-        message: "Payment method not found or not owned by user",
+    // Check if it's a manual deposit with screenshot (paymentMethodId === "manual")
+    if (paymentMethodId === "manual") {
+      if (!transactionReference) {
+        return res.status(400).json({
+          success: false,
+          message: "Payment screenshot URL is required for manual deposits",
+        });
+      }
+    } else {
+      // Check if payment method exists and belongs to user
+      paymentMethod = await PaymentMethod.findOne({
+        _id: paymentMethodId,
+        userId: user._id,
       });
-    }
 
-    // For mobile wallet payments (Easypaisa/JazzCash), require transaction reference
-    if (
-      (paymentMethod.type === PaymentMethodType.EASYPAISA ||
-        paymentMethod.type === PaymentMethodType.JAZZCASH) &&
-      !transactionReference
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: `Transaction reference number is required for ${paymentMethod.type} deposits`,
-      });
+      if (!paymentMethod) {
+        return res.status(404).json({
+          success: false,
+          message: "Payment method not found or not owned by user",
+        });
+      }
+
+      paymentMethodType = paymentMethod.type;
+
+      // For mobile wallet payments (Easypaisa/JazzCash), require transaction reference
+      if (
+        (paymentMethodType === PaymentMethodType.EASYPAISA ||
+          paymentMethodType === PaymentMethodType.JAZZCASH) &&
+        !transactionReference
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: `Transaction reference number is required for ${paymentMethodType} deposits`,
+        });
+      }
     }
 
     // Create deposit transaction
@@ -54,10 +71,12 @@ export const createDeposit = async (
       amount,
       type: TransactionType.DEPOSIT,
       status: TransactionStatus.PENDING,
-      paymentMethodId: paymentMethod._id,
-      paymentMethodType: paymentMethod.type,
+      paymentMethodId: paymentMethod ? paymentMethod._id : null,
+      paymentMethodType: paymentMethodType,
       transactionReference,
-      description: `Deposit of ${amount} PKR via ${paymentMethod.type}`,
+      description: `Deposit of ${amount} PKR via ${
+        paymentMethod ? paymentMethod.type : "manual transfer"
+      }`,
     });
 
     await transaction.save();
@@ -69,7 +88,7 @@ export const createDeposit = async (
         transactionId: transaction._id,
         amount: transaction.amount,
         status: transaction.status,
-        paymentMethod: paymentMethod.type,
+        paymentMethod: paymentMethod ? paymentMethod.type : "manual",
         createdAt: transaction.createdAt,
       },
     });
@@ -99,41 +118,28 @@ export const createWithdrawal = async (
       });
     }
 
-    // Check if user has sufficient balance
-    if (user.balance < amount) {
-      return res.status(400).json({
-        success: false,
-        message: "Insufficient balance for withdrawal",
+    // Variables for transaction creation
+    let paymentMethod = null;
+    let paymentMethodType = PaymentMethodType.BANK; // Default for manual
+    let description = `Withdrawal of ${amount} PKR`;
+
+    // If manual withdrawal, no need to check for payment method
+    if (paymentMethodId !== "manual") {
+      // Check if payment method exists and belongs to user
+      paymentMethod = await PaymentMethod.findOne({
+        _id: paymentMethodId,
+        userId: user._id,
       });
-    }
 
-    // Check if payment method exists and belongs to user
-    const paymentMethod = await PaymentMethod.findOne({
-      _id: paymentMethodId,
-      userId: user._id,
-    });
+      if (!paymentMethod) {
+        return res.status(404).json({
+          success: false,
+          message: "Payment method not found or not owned by user",
+        });
+      }
 
-    if (!paymentMethod) {
-      return res.status(404).json({
-        success: false,
-        message: "Payment method not found or not owned by user",
-      });
-    }
-
-    // Check withdrawal rules
-    const userCreationDate = new Date(user.createdAt);
-    const threeMonthsAfterCreation = new Date(userCreationDate);
-    threeMonthsAfterCreation.setMonth(userCreationDate.getMonth() + 3);
-
-    const now = new Date();
-
-    // For invested amount: Check if user has been active for at least 3 months
-    if (now < threeMonthsAfterCreation) {
-      return res.status(403).json({
-        success: false,
-        message:
-          "Withdrawals of your invested amount are only allowed after 3 months of activity. Please try again later.",
-      });
+      paymentMethodType = paymentMethod.type;
+      description = `Withdrawal of ${amount} PKR via ${paymentMethod.type}`;
     }
 
     // Create withdrawal transaction
@@ -142,25 +148,21 @@ export const createWithdrawal = async (
       amount,
       type: TransactionType.WITHDRAWAL,
       status: TransactionStatus.PENDING,
-      paymentMethodId: paymentMethod._id,
-      paymentMethodType: paymentMethod.type,
-      description: `Withdrawal of ${amount} PKR via ${paymentMethod.type}`,
+      paymentMethodId: paymentMethod ? paymentMethod._id : null,
+      paymentMethodType,
+      description,
     });
 
     await transaction.save();
 
-    // Reserve the amount by reducing user's balance
-    user.balance -= amount;
-    await user.save();
-
     return res.status(201).json({
       success: true,
-      message: "Withdrawal request created successfully",
+      message: "Withdrawal request submitted successfully",
       data: {
         transactionId: transaction._id,
         amount: transaction.amount,
         status: transaction.status,
-        paymentMethod: paymentMethod.type,
+        paymentMethod: paymentMethod ? paymentMethod.type : "manual",
         createdAt: transaction.createdAt,
       },
     });
@@ -183,7 +185,12 @@ export const getTransactions = async (
     const { type, status, page = 1, limit = 10 } = req.query;
 
     // Build filter
-    const filter: any = { userId: user._id };
+    const filter: any = {};
+
+    // If non-admin user, only show their transactions
+    if (!user.isAdmin) {
+      filter.userId = user._id;
+    }
 
     if (type) {
       filter.type = type;
@@ -201,7 +208,8 @@ export const getTransactions = async (
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(Number(limit))
-      .populate("paymentMethodId", "type accountNumber accountTitle bankName");
+      .populate("paymentMethodId", "type accountNumber accountTitle bankName")
+      .populate("userId", "fullName email profileImage");
 
     // Get total count for pagination
     const total = await Transaction.countDocuments(filter);
@@ -211,13 +219,43 @@ export const getTransactions = async (
       data: {
         transactions: transactions.map((transaction) => {
           const paymentMethod = transaction.paymentMethodId as any;
+          const userData = transaction.userId as any;
           let maskedAccountNumber = "";
 
-          if (paymentMethod.type === PaymentMethodType.BANK) {
+          // Handle manual deposits that don't have a payment method
+          if (!paymentMethod) {
+            return {
+              id: transaction._id,
+              amount: transaction.amount,
+              type: transaction.type,
+              status: transaction.status,
+              paymentMethod: {
+                id: "manual",
+                type: "manual",
+                accountNumber: "N/A",
+                accountTitle: "Manual Deposit",
+                bankName: "N/A",
+              },
+              user: userData
+                ? {
+                    id: userData._id,
+                    fullName: userData.fullName,
+                    email: userData.email,
+                    profileImage: userData.profileImage,
+                  }
+                : null,
+              transactionReference: transaction.transactionReference,
+              description: transaction.description,
+              createdAt: transaction.createdAt,
+            };
+          }
+
+          // Process transaction with payment method
+          if (paymentMethod && paymentMethod.type === PaymentMethodType.BANK) {
             maskedAccountNumber = paymentMethod.accountNumber
               .slice(-4)
               .padStart(paymentMethod.accountNumber.length, "*");
-          } else {
+          } else if (paymentMethod && paymentMethod.accountNumber) {
             // For mobile wallets, show first 4 digits only
             maskedAccountNumber =
               paymentMethod.accountNumber.slice(0, 4) + "******";
@@ -235,6 +273,14 @@ export const getTransactions = async (
               accountTitle: paymentMethod.accountTitle,
               bankName: paymentMethod.bankName,
             },
+            user: userData
+              ? {
+                  id: userData._id,
+                  fullName: userData.fullName,
+                  email: userData.email,
+                  profileImage: userData.profileImage,
+                }
+              : null,
             transactionReference: transaction.transactionReference,
             description: transaction.description,
             createdAt: transaction.createdAt,
@@ -282,11 +328,36 @@ export const getTransactionById = async (
     const paymentMethod = transaction.paymentMethodId as any;
     let maskedAccountNumber = "";
 
-    if (paymentMethod.type === PaymentMethodType.BANK) {
+    // Handle manual deposits that don't have a payment method
+    if (!paymentMethod) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          id: transaction._id,
+          amount: transaction.amount,
+          type: transaction.type,
+          status: transaction.status,
+          paymentMethod: {
+            id: "manual",
+            type: "manual",
+            accountNumber: "N/A",
+            accountTitle: "Manual Deposit",
+            bankName: "N/A",
+          },
+          transactionReference: transaction.transactionReference,
+          description: transaction.description,
+          createdAt: transaction.createdAt,
+          updatedAt: transaction.updatedAt,
+        },
+      });
+    }
+
+    // Process transaction with payment method
+    if (paymentMethod && paymentMethod.type === PaymentMethodType.BANK) {
       maskedAccountNumber = paymentMethod.accountNumber
         .slice(-4)
         .padStart(paymentMethod.accountNumber.length, "*");
-    } else {
+    } else if (paymentMethod && paymentMethod.accountNumber) {
       // For mobile wallets, show first 4 digits only
       maskedAccountNumber = paymentMethod.accountNumber.slice(0, 4) + "******";
     }
@@ -316,6 +387,77 @@ export const getTransactionById = async (
     return res.status(500).json({
       success: false,
       message: "Server error while fetching transaction",
+    });
+  }
+};
+
+// Update transaction status (admin only)
+export const updateTransactionStatus = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const { transactionId } = req.params;
+    const { status, adminNote } = req.body;
+
+    // Validate that status is a valid TransactionStatus
+    if (!Object.values(TransactionStatus).includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid transaction status",
+      });
+    }
+
+    // Find the transaction
+    const transaction = await Transaction.findById(transactionId);
+
+    if (!transaction) {
+      return res.status(404).json({
+        success: false,
+        message: "Transaction not found",
+      });
+    }
+
+    // Update the transaction status
+    const previousStatus = transaction.status;
+    transaction.status = status;
+
+    // Add admin note if provided
+    if (adminNote) {
+      transaction.description += ` | Admin Note: ${adminNote}`;
+    }
+
+    await transaction.save();
+
+    // If transaction was approved, update user's balance for deposits
+    if (
+      status === TransactionStatus.COMPLETED &&
+      previousStatus !== TransactionStatus.COMPLETED &&
+      transaction.type === TransactionType.DEPOSIT
+    ) {
+      // Credit user's account for deposits
+      const user = await User.findById(transaction.userId);
+      if (user) {
+        user.balance += transaction.amount;
+        await user.save();
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Transaction ${status}`,
+      data: {
+        transactionId: transaction._id,
+        status: transaction.status,
+        type: transaction.type,
+        amount: transaction.amount,
+      },
+    });
+  } catch (error) {
+    console.error("Update transaction status error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while updating transaction status",
     });
   }
 };

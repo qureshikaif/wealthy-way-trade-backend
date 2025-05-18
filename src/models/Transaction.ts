@@ -54,8 +54,9 @@ const TransactionSchema = new Schema<ITransaction>(
     },
     paymentMethodId: {
       type: Schema.Types.ObjectId,
-      required: true,
       ref: "PaymentMethod",
+      // Make it optional for manual uploads where reference is the screenshot URL
+      required: false,
     },
     paymentMethodType: {
       type: String,

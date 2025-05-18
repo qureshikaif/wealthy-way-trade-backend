@@ -4,12 +4,14 @@ import {
   createWithdrawal,
   getTransactions,
   getTransactionById,
+  updateTransactionStatus,
 } from "../controllers/transaction.controller";
-import { authenticate, isVerified } from "../middlewares/auth";
+import { authenticate, isVerified, isAdmin } from "../middlewares/auth";
 import { validate } from "../middlewares/validation";
 import {
   createDepositValidation,
   createWithdrawalValidation,
+  updateTransactionStatusValidation,
 } from "../utils/validations";
 import { asyncHandler } from "../utils/express-utils";
 
@@ -31,5 +33,13 @@ router.post(
 );
 router.get("/", asyncHandler(getTransactions));
 router.get("/:transactionId", asyncHandler(getTransactionById));
+
+// Admin routes
+router.put(
+  "/:transactionId/status",
+  isAdmin,
+  validate(updateTransactionStatusValidation),
+  asyncHandler(updateTransactionStatus)
+);
 
 export default router;
