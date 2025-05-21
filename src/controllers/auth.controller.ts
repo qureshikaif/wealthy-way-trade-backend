@@ -4,6 +4,7 @@ import { sendOTPEmail } from "../config/email";
 import User, { IUser } from "../models/User";
 import OTP from "../models/OTP";
 import crypto from "crypto";
+import Referral from "../models/Referral";
 
 // Register a new user
 export const register = async (
@@ -11,7 +12,8 @@ export const register = async (
   res: Response
 ): Promise<Response> => {
   try {
-    const { fullName, email, password, confirmPassword } = req.body;
+    const { fullName, email, password, confirmPassword, referralCode } =
+      req.body;
 
     // Check if passwords match
     if (password !== confirmPassword) {
@@ -28,6 +30,22 @@ export const register = async (
         success: false,
         message: "Email already in use",
       });
+    }
+
+    // Find referrer if referral code is provided
+    let referrerId = undefined;
+    if (referralCode) {
+      const referrer = await User.findOne({ referralCode });
+      if (referrer) {
+        referrerId = referrer._id;
+
+        // Log the referral
+        console.log(
+          `New user ${email} referred by user with ID ${referrer._id} (code: ${referralCode})`
+        );
+      } else {
+        console.log(`Invalid referral code provided: ${referralCode}`);
+      }
     }
 
     // Generate OTP
@@ -57,9 +75,15 @@ export const register = async (
       email,
       password,
       isVerified: false,
+      referredBy: referrerId,
     });
 
     await user.save();
+
+    // If there's a valid referrer, increment their referral count
+    if (referrerId) {
+      await User.findByIdAndUpdate(referrerId, { $inc: { referralCount: 1 } });
+    }
 
     return res.status(201).json({
       success: true,
@@ -126,6 +150,39 @@ export const verifyOTP = async (
         success: false,
         message: "User not found",
       });
+    }
+
+    // If user was referred by someone, create a referral record
+    if (user.referredBy) {
+      try {
+        console.log(
+          `Creating referral record for user ${user._id} referred by ${user.referredBy}`
+        );
+
+        // Check if a referral record already exists
+        const existingReferral = await Referral.findOne({
+          referrerId: user.referredBy,
+          referredUserId: user._id,
+        });
+
+        if (!existingReferral) {
+          // Create a new referral record
+          await Referral.create({
+            referrerId: user.referredBy,
+            referredUserId: user._id,
+            totalTradeAmount: 0,
+            rewardAmount: 0,
+            isRewardClaimed: false,
+          });
+
+          console.log(`Referral record created successfully`);
+        } else {
+          console.log(`Referral record already exists`);
+        }
+      } catch (referralError) {
+        console.error("Error creating referral record:", referralError);
+        // Continue with the verification process even if creating the referral fails
+      }
     }
 
     // Delete the OTP record

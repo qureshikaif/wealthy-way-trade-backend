@@ -4,10 +4,14 @@ import {
   getTrades,
   getTradeById,
   getGraphData,
+  completeTrade,
 } from "../controllers/trade.controller";
 import { authenticate, isVerified } from "../middlewares/auth";
 import { validate } from "../middlewares/validation";
-import { startTradeValidation } from "../utils/validations";
+import {
+  startTradeValidation,
+  completeTradeValidation,
+} from "../utils/validations";
 import { asyncHandler } from "../utils/express-utils";
 
 const router = Router();
@@ -15,10 +19,23 @@ const router = Router();
 // All routes require authentication and verified email
 router.use(authenticate, isVerified);
 
-// Trade routes
-router.post("/", validate(startTradeValidation), asyncHandler(startTrade));
+// Start a new trade
+router.post("/start", validate(startTradeValidation), asyncHandler(startTrade));
+
+// Get all trades
 router.get("/", asyncHandler(getTrades));
-router.get("/graph", asyncHandler(getGraphData));
+
+// Get trade by ID
 router.get("/:tradeId", asyncHandler(getTradeById));
+
+// Get graph data
+router.get("/graph/data", asyncHandler(getGraphData));
+
+// Complete a trade
+router.post(
+  "/:tradeId/complete",
+  validate(completeTradeValidation),
+  asyncHandler(completeTrade)
+);
 
 export default router;

@@ -4,25 +4,51 @@ import {
   purchaseBotPlan,
   getActiveBotSubscription,
   cancelBotSubscription,
+  requestBotSubscription,
+  approveRejectBotSubscription,
+  getBotSubscriptionRequests,
 } from "../controllers/bot.controller";
-import { authenticate, isVerified } from "../middlewares/auth";
+import { authenticate, isVerified, isAdmin } from "../middlewares/auth";
 import { validate } from "../middlewares/validation";
-import { purchaseBotPlanValidation } from "../utils/validations";
+import {
+  purchaseBotPlanValidation,
+  requestBotSubscriptionValidation,
+  approveRejectBotSubscriptionValidation,
+} from "../utils/validations";
 import { asyncHandler } from "../utils/express-utils";
 
 const router = Router();
 
-// All routes require authentication and verified email
-router.use(authenticate, isVerified);
+// Public routes
+router.get("/plans", asyncHandler(getBotPlans));
+
+// Auth routes
+router.use("/subscription", authenticate, isVerified);
+router.use("/request-subscription", authenticate, isVerified);
+router.use("/cancel-subscription", authenticate, isVerified);
+router.use("/purchase", authenticate, isVerified);
 
 // Bot subscription routes
-router.get("/plans", asyncHandler(getBotPlans));
+router.get("/subscription", asyncHandler(getActiveBotSubscription));
+router.post("/cancel-subscription", asyncHandler(cancelBotSubscription));
+router.post(
+  "/request-subscription",
+  validate(requestBotSubscriptionValidation),
+  asyncHandler(requestBotSubscription)
+);
 router.post(
   "/purchase",
   validate(purchaseBotPlanValidation),
   asyncHandler(purchaseBotPlan)
 );
-router.get("/subscription", asyncHandler(getActiveBotSubscription));
-router.post("/cancel", asyncHandler(cancelBotSubscription));
+
+// Admin routes
+router.use("/admin", authenticate, isAdmin);
+router.get("/admin/subscriptions", asyncHandler(getBotSubscriptionRequests));
+router.put(
+  "/admin/subscriptions/:subscriptionId",
+  validate(approveRejectBotSubscriptionValidation),
+  asyncHandler(approveRejectBotSubscription)
+);
 
 export default router;

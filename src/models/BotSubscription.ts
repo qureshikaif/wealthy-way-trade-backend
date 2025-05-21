@@ -7,14 +7,26 @@ export enum BotType {
   PRO = "pro",
 }
 
+// Bot subscription status
+export enum BotSubscriptionStatus {
+  PENDING = "pending",
+  ACTIVE = "active",
+  EXPIRED = "expired",
+  CANCELLED = "cancelled",
+  REJECTED = "rejected",
+}
+
 // Bot subscription document interface
 export interface IBotSubscription extends Document {
   userId: mongoose.Types.ObjectId;
   botType: BotType;
   profitPercentage: number;
+  status: BotSubscriptionStatus;
   isActive: boolean;
   startDate: Date;
   endDate: Date;
+  paymentProofUrl?: string;
+  adminNote?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -36,9 +48,14 @@ const BotSubscriptionSchema = new Schema<IBotSubscription>(
       type: Number,
       required: true,
     },
+    status: {
+      type: String,
+      enum: Object.values(BotSubscriptionStatus),
+      default: BotSubscriptionStatus.PENDING,
+    },
     isActive: {
       type: Boolean,
-      default: true,
+      default: false,
     },
     startDate: {
       type: Date,
@@ -47,6 +64,14 @@ const BotSubscriptionSchema = new Schema<IBotSubscription>(
     endDate: {
       type: Date,
       required: true,
+    },
+    paymentProofUrl: {
+      type: String,
+      trim: true,
+    },
+    adminNote: {
+      type: String,
+      trim: true,
     },
   },
   {

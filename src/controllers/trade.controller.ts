@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { IUser } from "../models/User";
 import Trade, { TradeStatus } from "../models/Trade";
 import BotSubscription from "../models/BotSubscription";
+import User from "../models/User";
 
 // Start a new trade
 export const startTrade = async (
@@ -252,6 +253,77 @@ export const getGraphData = async (
     return res.status(500).json({
       success: false,
       message: "Server error while generating graph data",
+    });
+  }
+};
+
+// Complete a trade manually (for demo purposes)
+export const completeTrade = async (
+  req: Request,
+  res: Response
+): Promise<Response> => {
+  try {
+    const user = req.user as IUser;
+    const { tradeId } = req.params;
+    const { profit, profitPercentage } = req.body;
+
+    // Find the trade
+    const trade = await Trade.findOne({
+      _id: tradeId,
+      userId: user._id,
+      status: TradeStatus.ACTIVE,
+    });
+
+    if (!trade) {
+      return res.status(404).json({
+        success: false,
+        message: "Trade not found or not active",
+      });
+    }
+
+    // Update trade status and profit details
+    trade.status = TradeStatus.COMPLETED;
+    trade.profitAmount = profit;
+    trade.profitPercentage = profitPercentage;
+    trade.endDate = new Date(); // End date is now
+    await trade.save();
+
+    // Find the user and update balance and total profit
+    const userDoc = await User.findById(user._id);
+    if (!userDoc) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    // Add profit to user's balance and totalProfit
+    userDoc.balance += trade.amount + profit; // Return the original amount plus profit
+    userDoc.totalProfit += profit;
+    await userDoc.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Trade completed successfully",
+      data: {
+        id: trade._id,
+        amount: trade.amount,
+        profitPercentage: trade.profitPercentage,
+        profitAmount: trade.profitAmount,
+        startDate: trade.startDate,
+        endDate: trade.endDate,
+        status: trade.status,
+        isBot: trade.isBot,
+        botType: trade.botType,
+        createdAt: trade.createdAt,
+        updatedAt: trade.updatedAt,
+      },
+    });
+  } catch (error) {
+    console.error("Complete trade error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Server error while completing trade",
     });
   }
 };

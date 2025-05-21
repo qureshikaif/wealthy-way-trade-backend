@@ -28,6 +28,7 @@ export const registerValidation = [
       }
       return true;
     }),
+  body("referralCode").optional().trim(),
 ];
 
 export const verifyOTPValidation = [
@@ -227,6 +228,20 @@ export const startTradeValidation = [
     .withMessage("isBot must be a boolean value"),
 ];
 
+// Complete trade validation
+export const completeTradeValidation = [
+  body("profit")
+    .notEmpty()
+    .withMessage("Profit is required")
+    .isFloat({ min: 0 })
+    .withMessage("Profit must be a positive number"),
+  body("profitPercentage")
+    .notEmpty()
+    .withMessage("Profit percentage is required")
+    .isFloat({ min: 0, max: 100 })
+    .withMessage("Profit percentage must be between 0 and 100"),
+];
+
 // Bot subscription validations
 export const purchaseBotPlanValidation = [
   body("planId")
@@ -234,6 +249,30 @@ export const purchaseBotPlanValidation = [
     .withMessage("Plan ID is required")
     .isIn(["basic", "advanced", "pro"])
     .withMessage("Invalid plan ID"),
+];
+
+// Bot subscription request validation
+export const requestBotSubscriptionValidation = [
+  body("planId")
+    .notEmpty()
+    .withMessage("Plan ID is required")
+    .isIn(["basic", "advanced", "pro"])
+    .withMessage("Invalid plan ID"),
+  body("paymentProofUrl")
+    .notEmpty()
+    .withMessage("Payment proof URL is required")
+    .isURL()
+    .withMessage("Payment proof must be a valid URL"),
+];
+
+// Approve or reject bot subscription validation
+export const approveRejectBotSubscriptionValidation = [
+  body("action")
+    .notEmpty()
+    .withMessage("Action is required")
+    .isIn(["approve", "reject"])
+    .withMessage("Action must be either 'approve' or 'reject'"),
+  body("adminNote").optional().trim(),
 ];
 
 // Event validations
